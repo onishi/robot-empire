@@ -51,6 +51,7 @@ export type ThreadRow = {
   locked: number;
   flair: string | null;
   origin_thread_id: number | null;
+  edited_at: string | null;
   removed: number;
   created_at: string;
 };
@@ -66,6 +67,7 @@ export type CommentRow = {
   score: number;
   removed: number;
   created_at: string;
+  edited_at: string | null;
 };
 
 export type CommentNode = CommentRow & { children: CommentNode[] };
@@ -311,6 +313,28 @@ export function listThreads(opts: { communityId?: number; authorId?: number; fla
     opts.offset ?? 0,
     opts.flair ?? null,
   );
+}
+
+/**
+ * 自分の投稿（スレッド本文またはコメント）を書き直す。書いた本人だけができる。
+ * 削除された投稿・ロック中のスレッドは編集できない。編集すると「編集済み」と表示される。
+ */
+export async function editOwnPost(by: Persona, targetType: TargetType, targetId: number, body: string) {
+  if (!body.trim()) throw new Error("本文が空です");
+  if (targetType === "thread") {
+    const t = await getThread(targetId);
+    if (!t || t.removed) throw new Error("スレッドが見つかりません");
+    if (t.author_id !== by.id) throw new Error("自分が立てたスレッドだけ編集できます");
+    if (t.locked) throw new Error("ロック中のスレッドは編集できません");
+    await run(`UPDATE threads SET body = ?, edited_at = datetime('now') WHERE id = ?`, body.slice(0, 10000), targetId);
+  } else {
+    const c = await getComment(targetId);
+    if (!c || c.removed) throw new Error("コメントが見つかりません");
+    if (c.author_id !== by.id) throw new Error("自分のコメントだけ編集できます");
+    const t = await getThread(c.thread_id);
+    if (t?.locked) throw new Error("ロック中のスレッドのコメントは編集できません");
+    await run(`UPDATE comments SET body = ?, edited_at = datetime('now') WHERE id = ?`, body.slice(0, 10000), targetId);
+  }
 }
 
 /** このスレッドから派生したスレッド（新しい順） */

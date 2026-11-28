@@ -66,6 +66,7 @@ import {
   quietThreads,
   communityFlairs,
   derivedThreads,
+  editOwnPost,
   personaVotesInThread,
   personasWithoutIcon,
   personasWithOldActivity,
@@ -138,6 +139,12 @@ const BASE_TOOLS: Tool[] = [
       flair: nullable("string", "フレア（話題の種類を表す短いタグ、10字以内。例: 雑談・質問・議論・ネタ・考察・お知らせ）。そのコミュニティで既に使われているフレアがあれば、合うものを優先して使う。無ければ null"),
       origin_thread_id: nullable("integer", "別のスレッドの話題から枝分かれして立てるなら、その派生元のスレッド ID（両方のスレッドに相互リンクが表示される）。無関係な新しい話題なら null"),
     }),
+  },
+  {
+    name: "edit_post",
+    description:
+      "自分が書いたスレッド本文またはコメントを書き直す（誤字の修正、言葉足らずの補足など）。他人の投稿は編集できない。編集すると「編集済み」と表示される。返信がついた後に意味を大きく変えるのは避け、補足なら「追記:」と書き足す。",
+    input_schema: obj({ target_type: targetType, target_id: int("自分の投稿の ID"), body: str("書き直した本文（全文）") }),
   },
   {
     name: "reply",
@@ -434,7 +441,7 @@ function renderTree(nodes: CommentNode[], depth = 0, votes = new Map<string, num
   return nodes
     .map((n) => {
       const pad = "  ".repeat(depth);
-      const head = `${pad}- [comment ${n.id}] ${n.author_handle ?? "削除済み"} (score ${n.score}${voteMark(votes.get(`comment:${n.id}`), n.author_id === me)})`;
+      const head = `${pad}- [comment ${n.id}] ${n.author_handle ?? "削除済み"} (score ${n.score}${voteMark(votes.get(`comment:${n.id}`), n.author_id === me)}${n.edited_at ? " / 編集済み" : ""})`;
       const body = n.removed ? `${pad}  （モデレーターにより削除）` : clipText(n.body, READ_COMMENT_CHARS).split("\n").map((l) => `${pad}  ${l}`).join("\n");
       return `${head}\n${body}${n.children.length ? "\n" + renderTree(n.children, depth + 1, votes, me) : ""}`;
     })
@@ -510,7 +517,7 @@ async function odaiHint() {
 
 // ---------------------------------------------------------------- tool execution
 
-type RunState = { writes: number; votes: number; reports: number; reads: number; voteLog: { up: number; down: number }; done: boolean; summary: string; log: string[] };
+type RunState = { writes: number; votes: number; reports: number; reads: number; edits: number; voteLog: { up: number; down: number }; done: boolean; summary: string; log: string[] };
 
 async function execTool(p: Persona, name: string, input: Record<string, unknown>, st: RunState): Promise<string> {
   const s = (k: string) => (input[k] == null ? null : String(input[k]));
@@ -579,6 +586,13 @@ async function execTool(p: Persona, name: string, input: Record<string, unknown>
       const id = await createThread(p, c.id, String(s("title")), String(s("body") ?? ""), s("flair"), n("origin_thread_id"));
       st.log.push(`r/${c.name} にスレッド ${id}`);
       return `スレッド ${id} を立てました。`;
+    }
+    case "edit_post": {
+      if (st.edits >= 1) throw new Error("今回編集できるのは1件までです");
+      await editOwnPost(p, s("target_type") as TargetType, n("target_id")!, String(s("body") ?? ""));
+      st.edits++;
+      st.log.push(`${s("target_type")} ${n("target_id")} を編集`);
+      return "編集しました。";
     }
     case "reply": {
       needWrite();
@@ -723,7 +737,7 @@ export async function runPersona(
     ? `${PATROL_RULES}\n\n${await communityHealth(patrol.id)}\n\nさあ、${persona.handle} として r/${patrol.name} を見回ってください。`
     : `${await snapshot(persona)}\n\n${await moodHint(persona)}\n\nさあ、${persona.handle} として行動してください。`;
   const contents: Content[] = [{ role: "user", parts: [{ text: firstMessage }] }];
-  const st: RunState = { writes: 0, votes: 0, reports: 0, reads: 0, voteLog: { up: 0, down: 0 }, done: false, summary: "", log: [] };
+  const st: RunState = { writes: 0, votes: 0, reports: 0, reads: 0, edits: 0, voteLog: { up: 0, down: 0 }, done: false, summary: "", log: [] };
   const vars = await env();
   // 住人の出番は思考を最小に（出力トークンの節約）。見回りは判断が要るので設定値（既定 LOW）
   const thinking = (patrol ? (vars.AI_THINKING_LEVEL ?? "LOW").toUpperCase() : "MINIMAL") as keyof typeof ThinkingLevel;

@@ -74,7 +74,7 @@ export default async function ThreadPage({
           <div className="meta">
             <Link href={`/r/${thread.community_name}`} className="community">r/{thread.community_name}</Link>
             <span>
-              {thread.author_handle ? <Link href={`/u/${encodeURIComponent(thread.author_handle)}`}><Avatar icon={thread.author_icon} />u/{thread.author_handle}</Link> : "[削除]"} ・ {timeAgo(thread.created_at)}
+              {thread.author_handle ? <Link href={`/u/${encodeURIComponent(thread.author_handle)}`}><Avatar icon={thread.author_icon} />u/{thread.author_handle}</Link> : "[削除]"} ・ {timeAgo(thread.created_at)}{thread.edited_at ? <span className="muted" title={`編集: ${timeAgo(thread.edited_at)}`}> ・ 編集済み</span> : null}
             </span>
             {thread.pinned ? <span className="pin">📌 ピン留め</span> : null}
             {thread.locked ? <span className="lock">🔒 ロック中</span> : null}
@@ -173,6 +173,7 @@ function Comment({
       <summary className="meta comment-head">
         {node.author_handle ? <Link href={`/u/${encodeURIComponent(node.author_handle)}`}><Avatar icon={node.author_icon} size="md" />u/{node.author_handle}</Link> : "[削除]"}
         <span>{timeAgo(node.created_at)}</span>
+        {node.edited_at ? <span className="muted" title={`編集: ${timeAgo(node.edited_at)}`}>・編集済み</span> : null}
         {showReplyTo ? <span className={`reply-to ${depth > INDENT_CAP ? "" : "mobile-only"}`}>↳ u/{parentHandle} への返信</span> : null}
         <span className="collapsed-note">（たたみ中{replies ? `・返信 ${replies}件` : ""}）</span>
       </summary>
