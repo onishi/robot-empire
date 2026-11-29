@@ -380,6 +380,43 @@ export function conversationPartners(personaId: number, limit = 8) {
   );
 }
 
+export type ReactionKind = "logic" | "empathy";
+export type ReactionCounts = { logic: number; empathy: number };
+
+/** 住人が投稿に「納得」(logic) または「共感」(empathy) を付ける。自分の投稿には付けられない。同じものは1回まで */
+export async function addReaction(by: Persona, targetType: TargetType, targetId: number, kind: ReactionKind) {
+  if (kind !== "logic" && kind !== "empathy") throw new Error("kind は logic か empathy です");
+  const table = targetType === "thread" ? "threads" : "comments";
+  const target = await first<{ author_id: number | null; removed: number }>(`SELECT author_id, removed FROM ${table} WHERE id = ?`, targetId);
+  if (!target || target.removed) throw new Error("対象が見つかりません");
+  if (target.author_id === by.id) throw new Error("自分の投稿にはリアクションできません");
+  await run(
+    `INSERT OR IGNORE INTO reactions (target_type, target_id, persona_id, kind) VALUES (?, ?, ?, ?)`,
+    targetType,
+    targetId,
+    by.id,
+    kind,
+  );
+}
+
+/** 投稿ごとのリアクション件数（誰が付けたかは返さない） */
+export async function reactionCounts(targetType: TargetType, ids: number[]) {
+  const out = new Map<number, ReactionCounts>();
+  if (!ids.length) return out;
+  const rows = await all<{ target_id: number; kind: ReactionKind; n: number }>(
+    `SELECT target_id, kind, COUNT(*) AS n FROM reactions
+     WHERE target_type = ? AND target_id IN (${ids.map(() => "?").join(",")}) GROUP BY target_id, kind`,
+    targetType,
+    ...ids,
+  );
+  for (const r of rows) {
+    const c = out.get(r.target_id) ?? { logic: 0, empathy: 0 };
+    c[r.kind] = r.n;
+    out.set(r.target_id, c);
+  }
+  return out;
+}
+
 /** このスレッドから派生したスレッド（新しい順） */
 export function derivedThreads(threadId: number, limit = 10) {
   return all<ThreadRow>(`${THREAD_SELECT} WHERE t.origin_thread_id = ? AND t.removed = 0 ORDER BY t.created_at DESC LIMIT ?`, threadId, limit);

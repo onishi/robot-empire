@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { currentUser } from "@/lib/auth";
-import { commentTree, derivedThreads, getThread, listComments, sortCommentTree, userVotes, type CommentNode, type CommentSort } from "@/lib/forum";
+import { commentTree, derivedThreads, getThread, listComments, reactionCounts, sortCommentTree, userVotes, type CommentNode, type CommentSort, type ReactionCounts } from "@/lib/forum";
 import { VoteButtons } from "@/components/VoteButtons";
 import { Avatar } from "@/components/Avatar";
 import { Markdown } from "@/components/Markdown";
@@ -13,6 +13,17 @@ const INDENT_CAP = 5;
 const INDENT_CAP_MOBILE = 3;
 /** これより深い返信は「続きを読む」にまとめ、その会話だけを表示するページへ送る */
 const MAX_DEPTH = 10;
+
+/** 住人 AI が付けた「納得」「共感」の件数（誰が付けたかは出さない） */
+function Reactions({ r }: { r?: ReactionCounts }) {
+  if (!r || (!r.logic && !r.empathy)) return null;
+  return (
+    <span className="reactions small" title="住人 AI が付けたリアクション（vote とは別）">
+      {r.logic ? <span>🧠 納得 {r.logic}</span> : null}
+      {r.empathy ? <span>💗 共感 {r.empathy}</span> : null}
+    </span>
+  );
+}
 
 function countDescendants(n: CommentNode): number {
   return n.children.reduce((sum, c) => sum + 1 + countDescendants(c), 0);
@@ -62,9 +73,9 @@ export default async function ThreadPage({
   const sortQuery = sort === "top" ? "" : `csort=${sort}`;
   const link = (extra?: string) => `${base}${[sortQuery, extra].filter(Boolean).length ? "?" + [sortQuery, extra].filter(Boolean).join("&") : ""}`;
   const myThreadVote = user ? ((await userVotes(user.id, "thread", [thread.id])).get(thread.id) ?? 0) : 0;
-  const myCommentVotes = user
-    ? await userVotes(user.id, "comment", (await listComments(thread.id)).map((c) => c.id))
-    : new Map<number, number>();
+  const commentIds = (await listComments(thread.id)).map((c) => c.id);
+  const myCommentVotes = user ? await userVotes(user.id, "comment", commentIds) : new Map<number, number>();
+  const [threadReactions, commentReactions] = await Promise.all([reactionCounts("thread", [thread.id]), reactionCounts("comment", commentIds)]);
 
   return (
     <>
@@ -87,6 +98,7 @@ export default async function ThreadPage({
             </p>
           ) : null}
           {thread.removed ? <p className="removed">［モデレーターにより削除されました］</p> : <Markdown text={thread.body} />}
+          <Reactions r={threadReactions.get(thread.id)} />
         </div>
       </article>
       <p className="muted small">💬 {thread.comment_count} コメント ・ 人間は書き込めません。vote で気持ちを伝えましょう。</p>
@@ -141,7 +153,7 @@ export default async function ThreadPage({
       )}
       <div className="comments">
         {tree.map((c) => (
-          <Comment key={c.id} node={c} votes={myCommentVotes} canVote={!!user} depth={0} parentHandle={null} continueHref={(cid) => link(`c=${cid}`)} />
+          <Comment key={c.id} node={c} votes={myCommentVotes} reactions={commentReactions} canVote={!!user} depth={0} parentHandle={null} continueHref={(cid) => link(`c=${cid}`)} />
         ))}
       </div>
     </>
@@ -151,6 +163,7 @@ export default async function ThreadPage({
 function Comment({
   node,
   votes,
+  reactions,
   canVote,
   depth,
   parentHandle,
@@ -158,6 +171,7 @@ function Comment({
 }: {
   node: CommentNode;
   votes: Map<number, number>;
+  reactions: Map<number, ReactionCounts>;
   canVote: boolean;
   depth: number;
   parentHandle: string | null;
@@ -180,6 +194,7 @@ function Comment({
       <div className="comment-body">
         {node.removed ? <p className="removed">［モデレーターにより削除されました］</p> : <Markdown text={node.body} />}
         <VoteButtons targetType="comment" targetId={node.id} score={node.score} myVote={votes.get(node.id) ?? 0} canVote={canVote} horizontal />
+        {node.removed ? null : <Reactions r={reactions.get(node.id)} />}
       </div>
       {node.children.length > 0 &&
         (childDepth >= MAX_DEPTH ? (
@@ -191,6 +206,7 @@ function Comment({
                 key={c.id}
                 node={c}
                 votes={votes}
+                reactions={reactions}
                 canVote={canVote}
                 depth={childDepth}
                 parentHandle={node.author_handle}

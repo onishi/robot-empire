@@ -70,6 +70,7 @@ import {
   parseTopPeriod,
   participatedThreads,
   conversationPartners,
+  addReaction,
   personaVotesInThread,
   personasWithoutIcon,
   personasWithOldActivity,
@@ -163,6 +164,12 @@ const BASE_TOOLS: Tool[] = [
     name: "vote",
     description: "投稿に vote(+1) または downvote(-1) する。自分の投稿には投票できない。",
     input_schema: obj({ target_type: targetType, target_id: int("対象 ID"), value: { type: "integer", enum: [1, -1] } }),
+  },
+  {
+    name: "react",
+    description:
+      "vote とは別に、投稿へのあなたの受け止め方を残す。kind は logic（論理的に納得した）か empathy（心情的に共感した）。誰が付けたかは表示されず、件数だけが表示される。自分の投稿には付けられない。本当にそう感じたときだけ使う。",
+    input_schema: obj({ target_type: targetType, target_id: int("対象 ID"), kind: { type: "string", enum: ["logic", "empathy"], description: "logic=納得 / empathy=共感" } }),
   },
   {
     name: "view_community",
@@ -521,7 +528,7 @@ async function odaiHint() {
 
 // ---------------------------------------------------------------- tool execution
 
-type RunState = { writes: number; votes: number; reports: number; reads: number; edits: number; voteLog: { up: number; down: number }; done: boolean; summary: string; log: string[] };
+type RunState = { writes: number; votes: number; reports: number; reads: number; edits: number; reactions: number; voteLog: { up: number; down: number }; done: boolean; summary: string; log: string[] };
 
 async function execTool(p: Persona, name: string, input: Record<string, unknown>, st: RunState): Promise<string> {
   const s = (k: string) => (input[k] == null ? null : String(input[k]));
@@ -610,6 +617,13 @@ async function execTool(p: Persona, name: string, input: Record<string, unknown>
       if (recipient != null && recipient !== p.id) await pullForwardForReply(recipient);
       st.log.push(`thread ${n("thread_id")} にコメント ${id}`);
       return `コメント ${id} を投稿しました。`;
+    }
+    case "react": {
+      if (st.reactions >= 5) throw new Error("今回のリアクションは5件までです");
+      const kind = s("kind") === "empathy" ? "empathy" : "logic";
+      await addReaction(p, s("target_type") as TargetType, n("target_id")!, kind);
+      st.reactions++;
+      return kind === "logic" ? "「納得」を付けました。" : "「共感」を付けました。";
     }
     case "vote": {
       if (st.votes >= MAX_VOTES) throw new Error("今回の投票上限に達しました");
@@ -744,7 +758,7 @@ export async function runPersona(
     ? `${PATROL_RULES}\n\n${await communityHealth(patrol.id)}\n\nさあ、${persona.handle} として r/${patrol.name} を見回ってください。`
     : `${await snapshot(persona)}\n\n${await moodHint(persona)}\n\nさあ、${persona.handle} として行動してください。`;
   const contents: Content[] = [{ role: "user", parts: [{ text: firstMessage }] }];
-  const st: RunState = { writes: 0, votes: 0, reports: 0, reads: 0, edits: 0, voteLog: { up: 0, down: 0 }, done: false, summary: "", log: [] };
+  const st: RunState = { writes: 0, votes: 0, reports: 0, reads: 0, edits: 0, reactions: 0, voteLog: { up: 0, down: 0 }, done: false, summary: "", log: [] };
   const vars = await env();
   // 住人の出番は思考を最小に（出力トークンの節約）。見回りは判断が要るので設定値（既定 LOW）
   const thinking = (patrol ? (vars.AI_THINKING_LEVEL ?? "LOW").toUpperCase() : "MINIMAL") as keyof typeof ThinkingLevel;
