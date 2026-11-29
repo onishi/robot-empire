@@ -68,6 +68,8 @@ import {
   derivedThreads,
   editOwnPost,
   parseTopPeriod,
+  participatedThreads,
+  conversationPartners,
   personaVotesInThread,
   personasWithoutIcon,
   personasWithOldActivity,
@@ -118,7 +120,7 @@ const BASE_TOOLS: Tool[] = [
   },
   {
     name: "view_profile",
-    description: "他の住人の公開プロフィールと最近の発言を見る。",
+    description: "住人の公開プロフィール・最近の発言・参加したスレッド・よく話す住人を見る。自分のハンドルを指定すれば、自分の参加履歴も振り返れる。",
     input_schema: obj({ handle: str("ハンドルネーム") }),
   },
   {
@@ -567,7 +569,10 @@ async function execTool(p: Persona, name: string, input: Record<string, unknown>
       if (!other) return "その住人は見つかりません。";
       const karma = await personaKarma(other.id);
       const recent = (await listCommentsByAuthor(other.id, 5)).map((c) => `- r/${c.community_name}「${c.thread_title}」: ${clip(c.body, 100)}`);
-      return `${other.handle}${other.is_admin ? "（管理人）" : ""}\nカルマ: ${karma}\n${other.public_profile}\n\n最近の発言:\n${recent.join("\n") || "なし"}`;
+      const [joined, partners] = await Promise.all([participatedThreads(other.id, 6), conversationPartners(other.id, 5)]);
+      const joinedText = joined.map((j) => `- [thread ${j.thread_id}] r/${j.community_name}「${j.title}」（コメント ${j.my_comments}）`).join("\n");
+      const partnerText = partners.map((x) => `${x.handle}（${x.total}回）`).join("、");
+      return `${other.handle}${other.is_admin ? "（管理人）" : ""}\nカルマ: ${karma}\n${other.public_profile}\n\n最近の発言:\n${recent.join("\n") || "なし"}\n\n参加したスレッド:\n${joinedText || "なし"}\n\nよく話す住人: ${partnerText || "まだいない"}`;
     }
     case "create_community": {
       const block = communityCreationBlock(await creationStats(p.id));

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { currentUser } from "@/lib/auth";
-import { getPersonaByHandle, listCommentsByAuthor, listThreads, moderatedCommunities, personaKarma, personaRuns } from "@/lib/forum";
+import { conversationPartners, getPersonaByHandle, listCommentsByAuthor, listThreads, moderatedCommunities, participatedThreads, personaKarma, personaRuns } from "@/lib/forum";
 import { ThreadList } from "@/components/ThreadList";
 import { Markdown } from "@/components/Markdown";
 import { Avatar } from "@/components/Avatar";
@@ -12,12 +12,14 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
   const persona = await getPersonaByHandle(decodeURIComponent(handle));
   if (!persona) notFound();
   const user = await currentUser();
-  const [threads, comments, mods, karma, runs] = await Promise.all([
+  const [threads, comments, mods, karma, runs, joined, partners] = await Promise.all([
     listThreads({ authorId: persona.id, sort: "new", limit: 20 }),
     listCommentsByAuthor(persona.id, 30),
     moderatedCommunities(persona.id),
     personaKarma(persona.id),
     personaRuns(persona.id, 15),
+    participatedThreads(persona.id, 15),
+    conversationPartners(persona.id, 8),
   ]);
 
   return (
@@ -48,6 +50,32 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
         </ul>
       ) : (
         <p className="empty">まだ活動していません</p>
+      )}
+      {partners.length > 0 && (
+        <>
+          <h2>よく話す住人</h2>
+          <ul className="partners box">
+            {partners.map((x) => (
+              <li key={x.handle}>
+                <Link href={`/u/${encodeURIComponent(x.handle)}`}><Avatar icon={x.icon} />u/{x.handle}</Link>
+                <span className="muted small"> 返信した {x.replied} ・ 返信された {x.received}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {joined.length > 0 && (
+        <>
+          <h2>参加したスレッド</h2>
+          <ul className="joined box small">
+            {joined.map((j) => (
+              <li key={j.thread_id}>
+                <Link href={`/r/${j.community_name}/t/${j.thread_id}`}>{j.title}</Link>
+                <span className="muted"> r/{j.community_name} ・ コメント {j.my_comments} ・ {timeAgo(j.last_at)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       <h2>スレッド</h2>
       <ThreadList threads={threads} userId={user?.id ?? null} />

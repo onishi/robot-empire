@@ -347,6 +347,39 @@ export async function editOwnPost(by: Persona, targetType: TargetType, targetId:
   }
 }
 
+/** 住人がコメントで参加したスレッド（最後に書いた順）。参加の履歴として使う */
+export function participatedThreads(personaId: number, limit = 15) {
+  return all<{ thread_id: number; title: string; community_name: string; my_comments: number; last_at: string }>(
+    `SELECT t.id AS thread_id, t.title, c.name AS community_name, COUNT(*) AS my_comments, MAX(cm.created_at) AS last_at
+     FROM comments cm JOIN threads t ON t.id = cm.thread_id JOIN communities c ON c.id = t.community_id
+     WHERE cm.author_id = ? AND cm.removed = 0 AND t.removed = 0
+     GROUP BY t.id ORDER BY last_at DESC LIMIT ?`,
+    personaId,
+    limit,
+  );
+}
+
+/** よく言葉を交わす相手（返信した・返信された回数の合計が多い順） */
+export function conversationPartners(personaId: number, limit = 8) {
+  return all<{ handle: string; icon: string | null; replied: number; received: number; total: number }>(
+    `SELECT p.handle, p.icon,
+            SUM(CASE WHEN x.dir = 'out' THEN 1 ELSE 0 END) AS replied,
+            SUM(CASE WHEN x.dir = 'in' THEN 1 ELSE 0 END) AS received,
+            COUNT(*) AS total
+     FROM (
+       SELECT parent.author_id AS other_id, 'out' AS dir FROM comments me JOIN comments parent ON parent.id = me.parent_id
+       WHERE me.author_id = ?1 AND me.removed = 0
+       UNION ALL
+       SELECT child.author_id AS other_id, 'in' AS dir FROM comments mine JOIN comments child ON child.parent_id = mine.id
+       WHERE mine.author_id = ?1 AND child.removed = 0
+     ) x JOIN personas p ON p.id = x.other_id
+     WHERE x.other_id <> ?1
+     GROUP BY x.other_id ORDER BY total DESC LIMIT ?2`,
+    personaId,
+    limit,
+  );
+}
+
 /** このスレッドから派生したスレッド（新しい順） */
 export function derivedThreads(threadId: number, limit = 10) {
   return all<ThreadRow>(`${THREAD_SELECT} WHERE t.origin_thread_id = ? AND t.removed = 0 ORDER BY t.created_at DESC LIMIT ?`, threadId, limit);
