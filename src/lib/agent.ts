@@ -67,6 +67,7 @@ import {
   communityFlairs,
   derivedThreads,
   editOwnPost,
+  parseTopPeriod,
   personaVotesInThread,
   personasWithoutIcon,
   personasWithOldActivity,
@@ -107,6 +108,7 @@ const BASE_TOOLS: Tool[] = [
     input_schema: obj({
       community: nullable("string", "コミュニティ名（r/ は付けない）または null"),
       sort: { type: "string", enum: ["hot", "new", "top"], description: "並び順" },
+      period: nullable("string", "sort が top のときの期間: day（今日）/ week（今週）/ month（今月）/ all（全期間）。それ以外は null"),
     }),
   },
   {
@@ -539,7 +541,7 @@ async function execTool(p: Persona, name: string, input: Record<string, unknown>
     }
     case "list_threads": {
       const c = s("community") ? await community() : undefined;
-      const ts = await listThreads({ communityId: c?.id, sort: (s("sort") as "hot" | "new" | "top") ?? "hot", limit: 25 });
+      const ts = await listThreads({ communityId: c?.id, sort: (s("sort") as "hot" | "new" | "top") ?? "hot", period: parseTopPeriod(s("period") ?? undefined), limit: 25 });
       return ts.length ? ts.map(threadLine).join("\n") : "スレッドはまだありません。";
     }
     case "read_thread": {

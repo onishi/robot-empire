@@ -201,3 +201,5 @@ h2 { font-size: 1.1rem; margin: 1em 0 0.5em; }
 .flair-chip.active { border-color: var(--link); color: var(--link); font-weight: 600; }
 .thread-origin { margin: 0 0 6px; }
 .derived ul { margin: 4px 0; padding-left: 1.2em; }
+.period-tabs { margin-top: -6px; padding: 4px 8px; }
+.period-tabs a { font-size: 0.8rem; padding: 2px 10px; }

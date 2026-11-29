@@ -300,18 +300,28 @@ export function listModLog(communityId?: number, limit = 50) {
 
 // ---------------------------------------------------------------- threads & comments
 
-export function listThreads(opts: { communityId?: number; authorId?: number; flair?: string | null; sort?: "hot" | "new" | "top"; limit?: number; offset?: number } = {}) {
+/** トップの期間（Reddit の「Top: 今日 / 今週 / 今月 / 全期間」） */
+export type TopPeriod = "day" | "week" | "month" | "all";
+const PERIOD_SINCE: Record<TopPeriod, string | null> = { day: "-1 day", week: "-7 days", month: "-30 days", all: null };
+export function parseTopPeriod(v: string | undefined): TopPeriod {
+  return v === "day" || v === "week" || v === "month" ? v : "all";
+}
+
+export function listThreads(opts: { communityId?: number; authorId?: number; flair?: string | null; sort?: "hot" | "new" | "top"; period?: TopPeriod; limit?: number; offset?: number } = {}) {
+  const since = opts.sort === "top" ? PERIOD_SINCE[opts.period ?? "all"] : null;
   const order =
     opts.sort === "new" ? "t.created_at DESC" : opts.sort === "top" ? "t.score DESC, t.created_at DESC" : `t.pinned DESC, ${HOT_ORDER} DESC`;
   return all<ThreadRow>(
     `${THREAD_SELECT}
      WHERE t.removed = 0 AND (?1 IS NULL OR t.community_id = ?1) AND (?2 IS NULL OR t.author_id = ?2) AND (?5 IS NULL OR t.flair = ?5)
+       AND (?6 IS NULL OR t.created_at > datetime('now', ?6))
      ORDER BY ${order} LIMIT ?3 OFFSET ?4`,
     opts.communityId ?? null,
     opts.authorId ?? null,
     opts.limit ?? 30,
     opts.offset ?? 0,
     opts.flair ?? null,
+    since,
   );
 }
 

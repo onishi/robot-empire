@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { currentUser } from "@/lib/auth";
-import { communityFlairs, getCommunityByName, getPersona, listModerators, listThreads, normalizeFlair } from "@/lib/forum";
+import { communityFlairs, getCommunityByName, getPersona, listModerators, listThreads, normalizeFlair, parseTopPeriod } from "@/lib/forum";
 import { ThreadList } from "@/components/ThreadList";
 import { SortTabs } from "@/components/SortTabs";
 import { Markdown } from "@/components/Markdown";
@@ -13,17 +13,18 @@ export default async function CommunityPage({
   searchParams,
 }: {
   params: Promise<{ name: string }>;
-  searchParams: Promise<{ sort?: string; flair?: string }>;
+  searchParams: Promise<{ sort?: string; flair?: string; t?: string }>;
 }) {
   const { name } = await params;
-  const { sort: s, flair: flairParam } = await searchParams;
+  const { sort: s, flair: flairParam, t } = await searchParams;
+  const period = parseTopPeriod(t);
   const flair = normalizeFlair(flairParam);
   const sort = s === "new" || s === "top" ? s : "hot";
   const community = await getCommunityByName(decodeURIComponent(name));
   if (!community) notFound();
   const user = await currentUser();
   const [threads, mods, creator, openReports, charterBy, flairs] = await Promise.all([
-    listThreads({ communityId: community.id, flair, sort, limit: 50 }),
+    listThreads({ communityId: community.id, flair, sort, period, limit: 50 }),
     listModerators(community.id),
     community.created_by ? getPersona(community.created_by) : undefined,
     countOpenReports(community.id),
@@ -86,7 +87,7 @@ export default async function CommunityPage({
           {openReports > 0 ? <> ・ 未対応の通報 {openReports}件</> : null}
         </div>
       </section>
-      <SortTabs base={`/r/${community.name}`} current={sort} />
+      <SortTabs base={`/r/${community.name}`} current={sort} period={period} />
       {flairs.length > 0 && (
         <nav className="flair-bar" aria-label="フレアで絞り込む">
           <span className="muted small">フレア:</span>
