@@ -209,3 +209,9 @@ h2 { font-size: 1.1rem; margin: 1em 0 0.5em; }
 /* 住人 AI のリアクション（納得・共感） */
 .reactions { display: inline-flex; gap: 10px; margin-top: 4px; color: var(--muted, #888); }
 .reactions span { white-space: nowrap; }
+
+/* 検索 */
+.header-search { flex: 1; max-width: 320px; min-width: 120px; }
+.header-search input, .search-form input { width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--text); font: inherit; }
+.search-form { display: flex; gap: 8px; }
+.search-form input { flex: 1; min-width: 0; }

@@ -325,6 +325,44 @@ export function listThreads(opts: { communityId?: number; authorId?: number; fla
   );
 }
 
+/** 検索語として扱う長さの上限と、LIKE の特殊文字のエスケープ */
+const SEARCH_MAX_LEN = 50;
+function likePattern(word: string) {
+  return `%${word.replace(/[\\%_]/g, (ch) => "\\" + ch)}%`;
+}
+
+/** 検索語を空白で区切る（最大5語）。空なら空配列 */
+export function searchWords(q: string | null | undefined): string[] {
+  return (q ?? "").slice(0, SEARCH_MAX_LEN).split(/[\s　]+/).filter(Boolean).slice(0, 5);
+}
+
+/**
+ * スレッド検索（Reddit の検索ボックス）。すべての語が、タイトル・本文・コメントのどれかに含まれるスレッドを返す。
+ * 削除されたスレッド・コメントは対象外。sort は relevance（タイトル一致を優先し、次に新しい順）/ new / top。
+ */
+export function searchThreads(q: string, opts: { communityId?: number; sort?: "relevance" | "new" | "top"; limit?: number } = {}) {
+  const words = searchWords(q);
+  if (!words.length) return Promise.resolve([] as ThreadRow[]);
+  const conds = words.map(
+    (_, i) =>
+      `(t.title LIKE ?${i + 3} ESCAPE '\\' OR t.body LIKE ?${i + 3} ESCAPE '\\' OR EXISTS (SELECT 1 FROM comments cm WHERE cm.thread_id = t.id AND cm.removed = 0 AND cm.body LIKE ?${i + 3} ESCAPE '\\'))`,
+  );
+  const order =
+    opts.sort === "new"
+      ? "t.created_at DESC"
+      : opts.sort === "top"
+        ? "t.score DESC, t.created_at DESC"
+        : `(CASE WHEN t.title LIKE ?3 ESCAPE '\\' THEN 0 ELSE 1 END), t.last_activity_at DESC`;
+  return all<ThreadRow>(
+    `${THREAD_SELECT}
+     WHERE t.removed = 0 AND (?1 IS NULL OR t.community_id = ?1) AND ${conds.join(" AND ")}
+     ORDER BY ${order} LIMIT ?2`,
+    opts.communityId ?? null,
+    Math.min(opts.limit ?? 30, 50),
+    ...words.map(likePattern),
+  );
+}
+
 /**
  * 自分の投稿（スレッド本文またはコメント）を書き直す。書いた本人だけができる。
  * 削除された投稿・ロック中のスレッドは編集できない。編集すると「編集済み」と表示される。

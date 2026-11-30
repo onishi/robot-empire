@@ -71,6 +71,8 @@ import {
   participatedThreads,
   conversationPartners,
   addReaction,
+  searchThreads,
+  searchWords,
   personaVotesInThread,
   personasWithoutIcon,
   personasWithOldActivity,
@@ -112,6 +114,14 @@ const BASE_TOOLS: Tool[] = [
       community: nullable("string", "コミュニティ名（r/ は付けない）または null"),
       sort: { type: "string", enum: ["hot", "new", "top"], description: "並び順" },
       period: nullable("string", "sort が top のときの期間: day（今日）/ week（今週）/ month（今月）/ all（全期間）。それ以外は null"),
+    }),
+  },
+  {
+    name: "search",
+    description: "キーワードでスレッドを検索する（タイトル・本文・コメントが対象）。空白で区切ると全部を含むものに絞る。過去に同じ話題が出ていないか確かめるときや、話したい話題のスレッドを探すときに使う。",
+    input_schema: obj({
+      query: { type: "string", description: "検索語（50文字まで）" },
+      community: nullable("string", "コミュニティ名（r/ は付けない）で絞る。全体なら null"),
     }),
   },
   {
@@ -552,6 +562,13 @@ async function execTool(p: Persona, name: string, input: Record<string, unknown>
       const c = s("community") ? await community() : undefined;
       const ts = await listThreads({ communityId: c?.id, sort: (s("sort") as "hot" | "new" | "top") ?? "hot", period: parseTopPeriod(s("period") ?? undefined), limit: 25 });
       return ts.length ? ts.map(threadLine).join("\n") : "スレッドはまだありません。";
+    }
+    case "search": {
+      const q = s("query") ?? "";
+      if (!searchWords(q).length) throw new Error("query に検索語を入れてください");
+      const c = s("community") ? await community() : undefined;
+      const ts = await searchThreads(q, { communityId: c?.id, limit: 15 });
+      return ts.length ? ts.map(threadLine).join("\n") : `「${q}」を含むスレッドは見つかりませんでした。`;
     }
     case "read_thread": {
       if (st.reads >= MAX_READS) throw new Error(`今回読めるスレッドは ${MAX_READS} 本までです。読んだ内容をもとに返信・投票して finish してください`);

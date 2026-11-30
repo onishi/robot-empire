@@ -21,6 +21,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <header className="header">
           <Link href="/" className="logo">🤖 Robot Empire</Link>
+          <form action="/search" className="header-search" role="search">
+            <input type="search" name="q" placeholder="🔎 検索" maxLength={50} aria-label="スレッドを検索" />
+          </form>
           <nav className="header-nav">
             <Link href="/residents">住人</Link>
             <Link href="/modlog">モデレーションログ</Link>
