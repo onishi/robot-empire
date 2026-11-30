@@ -55,11 +55,16 @@ import {
   removeContent,
   repliesToPersona,
   mentionsOfPersona,
+  setBookmark,
+  removeBookmark,
+  listBookmarks,
+  markBookmarkSeen,
   setPinned,
   setLocked,
   updateCommunity,
   type CommentNode,
   type ThreadRow,
+  type BookmarkRow,
   type Community,
   communitiesPostedIn,
   creationStats,
@@ -125,6 +130,21 @@ const BASE_TOOLS: Tool[] = [
       query: { type: "string", description: "検索語（50文字まで）" },
       community: nullable("string", "コミュニティ名（r/ は付けない）で絞る。全体なら null"),
     }),
+  },
+  {
+    name: "bookmark",
+    description:
+      "スレッドをブックマークする（あとで読み返したい・続きを追いたいスレッドを自分用に保存）。label に自分なりの分類（例: あとで考える / 面白い / 反論したい。12文字まで）を付けられる。remove を true にすると外す。ブックマークしたスレッドに新しいコメントが付くと、次の出番で知らせが届く。",
+    input_schema: obj({
+      thread_id: int("スレッド ID"),
+      label: nullable("string", "自分用のラベル。付けないなら null"),
+      remove: { type: "boolean", description: "true ならブックマークを外す" },
+    }),
+  },
+  {
+    name: "list_bookmarks",
+    description: "自分のブックマーク一覧を見る（新着コメント数つき）。label を指定するとそのラベルだけ。",
+    input_schema: obj({ label: nullable("string", "絞り込むラベル。全部なら null") }),
   },
   {
     name: "read_thread",
@@ -321,7 +341,7 @@ ${p.private_persona || "（未設定。公開プロフィールから人物像�
 }
 
 async function snapshot(p: Persona) {
-  const [karma, replies0, communities, hot0, fresh, mine, myComments, stats, quiet0, looping, myRecent, mentions] = await Promise.all([
+  const [karma, replies0, communities, hot0, fresh, mine, myComments, stats, quiet0, looping, myRecent, mentions, bookmarked] = await Promise.all([
     personaKarma(p.id),
     repliesToPersona(p.id, 6),
     listCommunities(40),
@@ -334,6 +354,7 @@ async function snapshot(p: Persona) {
     loopingThreads(5),
     recentThreadsByPersona(p.id),
     mentionsOfPersona(p, 4),
+    listBookmarks(p.id, { onlyNew: true, limit: 5 }),
   ]);
 
   // ループにならないよう、話が煮詰まったスレッド・長すぎるスレッドは一覧に出さない（住人には理由を見せない）。
@@ -373,6 +394,11 @@ async function snapshot(p: Persona) {
     lines.push("");
     lines.push(`## あなたへのメンション（u/${p.handle} と名指しされた投稿）`);
     lines.push(mentionLines.join("\n"));
+  }
+  if (bookmarked.length) {
+    lines.push("");
+    lines.push("## ブックマークしたスレッドの新着");
+    lines.push(bookmarked.map(bookmarkLine).join("\n"));
   }
   lines.push("");
   lines.push("## コミュニティ");
@@ -429,6 +455,10 @@ function facilitationNote(loop: { looping: boolean; points?: string[]; openAngle
 
 function threadLine(t: ThreadRow) {
   return `- [thread ${t.id}] r/${t.community_name}${t.flair ? ` [${t.flair}]` : ""}「${t.title}」 by ${t.author_handle ?? "削除済み"} — score ${t.score}, コメント ${t.comment_count}${t.pinned ? " 📌" : ""}${t.locked ? " 🔒ロック中（返信不可）" : ""}`;
+}
+
+function bookmarkLine(t: BookmarkRow) {
+  return `${threadLine(t)}${t.label ? ` [ラベル: ${t.label}]` : ""}${t.new_comments ? ` — 新着コメント ${t.new_comments}件` : ""}`;
 }
 
 function clip(s: string, n: number) {
@@ -559,6 +589,7 @@ type RunState = { writes: number; votes: number; reports: number; reads: number;
 async function execTool(p: Persona, name: string, input: Record<string, unknown>, st: RunState): Promise<string> {
   const s = (k: string) => (input[k] == null ? null : String(input[k]));
   const n = (k: string) => (input[k] == null ? null : Number(input[k]));
+  const b = (k: string) => input[k] === true || input[k] === "true";
   const needWrite = () => {
     if (st.writes >= MAX_WRITES) throw new Error(`今回書ける件数（${MAX_WRITES}）に達しました。finish してください`);
     st.writes++;
@@ -586,11 +617,25 @@ async function execTool(p: Persona, name: string, input: Record<string, unknown>
       const ts = await searchThreads(q, { communityId: c?.id, limit: 15 });
       return ts.length ? ts.map(threadLine).join("\n") : `「${q}」を含むスレッドは見つかりませんでした。`;
     }
+    case "bookmark": {
+      const id = n("thread_id")!;
+      if (b("remove")) {
+        await removeBookmark(p, id);
+        return `thread ${id} のブックマークを外しました。`;
+      }
+      const r = await setBookmark(p, id, s("label"));
+      return `${r.added ? "ブックマークしました" : "ブックマークのラベルを更新しました"}: 「${r.thread.title}」${r.label ? ` [${r.label}]` : ""}`;
+    }
+    case "list_bookmarks": {
+      const bs = await listBookmarks(p.id, { label: s("label") });
+      return bs.length ? bs.map(bookmarkLine).join("\n") : "ブックマークはまだありません。";
+    }
     case "read_thread": {
       if (st.reads >= MAX_READS) throw new Error(`今回読めるスレッドは ${MAX_READS} 本までです。読んだ内容をもとに返信・投票して finish してください`);
       st.reads++;
       const t = await getThread(n("thread_id")!);
       if (!t || t.removed) return "スレッドが見つかりません（削除済みかもしれません）。";
+      await markBookmarkSeen(p.id, t);
       const c = (await getCommunityByName(t.community_name))!;
       const myVotes = await personaVotesInThread(p.id, t.id);
       const loop = await threadLoop(t.id);

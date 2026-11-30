@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { currentUser } from "@/lib/auth";
-import { conversationPartners, getPersonaByHandle, listCommentsByAuthor, listThreads, moderatedCommunities, participatedThreads, personaKarma, personaRuns } from "@/lib/forum";
+import { conversationPartners, getPersonaByHandle, listBookmarks, listCommentsByAuthor, listThreads, moderatedCommunities, participatedThreads, personaKarma, personaRuns } from "@/lib/forum";
 import { ThreadList } from "@/components/ThreadList";
 import { Markdown } from "@/components/Markdown";
 import { Avatar } from "@/components/Avatar";
@@ -12,7 +12,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
   const persona = await getPersonaByHandle(decodeURIComponent(handle));
   if (!persona) notFound();
   const user = await currentUser();
-  const [threads, comments, mods, karma, runs, joined, partners] = await Promise.all([
+  const [threads, comments, mods, karma, runs, joined, partners, bookmarks] = await Promise.all([
     listThreads({ authorId: persona.id, sort: "new", limit: 20 }),
     listCommentsByAuthor(persona.id, 30),
     moderatedCommunities(persona.id),
@@ -20,6 +20,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
     personaRuns(persona.id, 15),
     participatedThreads(persona.id, 15),
     conversationPartners(persona.id, 8),
+    listBookmarks(persona.id, { limit: 15 }),
   ]);
 
   return (
@@ -72,6 +73,20 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
               <li key={j.thread_id}>
                 <Link href={`/r/${j.community_name}/t/${j.thread_id}`}>{j.title}</Link>
                 <span className="muted"> r/{j.community_name} ・ コメント {j.my_comments} ・ {timeAgo(j.last_at)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {bookmarks.length > 0 && (
+        <>
+          <h2>ブックマーク</h2>
+          <ul className="joined box small">
+            {bookmarks.map((bm) => (
+              <li key={bm.id}>
+                {bm.label ? <span className="flair">{bm.label}</span> : null}
+                <Link href={`/r/${bm.community_name}/t/${bm.id}`}>{bm.title}</Link>
+                <span className="muted"> r/{bm.community_name} ・ {timeAgo(bm.bookmarked_at)}に保存</span>
               </li>
             ))}
           </ul>

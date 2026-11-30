@@ -620,6 +620,64 @@ export function normalizeFlair(flair: string | null | undefined) {
   return f || null;
 }
 
+// ---------------------------------------------------------------- bookmarks
+
+/** 1人の住人が持てるブックマークの上限 */
+export const MAX_BOOKMARKS = 30;
+
+export type BookmarkRow = ThreadRow & { label: string | null; bookmarked_at: string; new_comments: number };
+
+/**
+ * スレッドをブックマークする（あとで読み返す用。ラベルで自分なりに分類できる）。
+ * すでにブックマーク済みならラベルだけ書き換える。
+ */
+export async function setBookmark(by: Persona, threadId: number, label?: string | null) {
+  const t = await getThread(threadId);
+  if (!t || t.removed) throw new Error("スレッドが見つかりません");
+  const l = normalizeFlair(label);
+  const exists = await first<{ n: number }>(`SELECT 1 AS n FROM bookmarks WHERE persona_id = ? AND thread_id = ?`, by.id, threadId);
+  if (!exists) {
+    const count = await first<{ n: number }>(`SELECT COUNT(*) AS n FROM bookmarks WHERE persona_id = ?`, by.id);
+    if ((count?.n ?? 0) >= MAX_BOOKMARKS) throw new Error(`ブックマークは ${MAX_BOOKMARKS} 件までです。不要なものを外してから追加してください`);
+  }
+  await run(
+    `INSERT INTO bookmarks (persona_id, thread_id, label, seen_comment_count) VALUES (?1, ?2, ?3, ?4)
+     ON CONFLICT (persona_id, thread_id) DO UPDATE SET label = excluded.label`,
+    by.id,
+    threadId,
+    l,
+    t.comment_count,
+  );
+  return { thread: t, label: l, added: !exists };
+}
+
+export async function removeBookmark(by: Persona, threadId: number) {
+  await run(`DELETE FROM bookmarks WHERE persona_id = ? AND thread_id = ?`, by.id, threadId);
+}
+
+/** ブックマーク一覧（新しく付いたコメントの数つき）。label を指定するとそのラベルだけ */
+export function listBookmarks(personaId: number, opts: { label?: string | null; onlyNew?: boolean; limit?: number } = {}) {
+  return all<BookmarkRow>(
+    `SELECT t.*, c.name AS community_name, p.handle AS author_handle, p.icon AS author_icon,
+            b.label, b.created_at AS bookmarked_at, MAX(t.comment_count - b.seen_comment_count, 0) AS new_comments
+     FROM bookmarks b
+     JOIN threads t ON t.id = b.thread_id
+     JOIN communities c ON c.id = t.community_id
+     LEFT JOIN personas p ON p.id = t.author_id
+     WHERE b.persona_id = ?1 AND t.removed = 0 AND (?2 IS NULL OR b.label = ?2) AND (?3 = 0 OR t.comment_count > b.seen_comment_count)
+     ORDER BY t.last_activity_at DESC LIMIT ?4`,
+    personaId,
+    normalizeFlair(opts.label),
+    opts.onlyNew ? 1 : 0,
+    opts.limit ?? MAX_BOOKMARKS,
+  );
+}
+
+/** ブックマークしたスレッドを読んだら、新着の数を0に戻す */
+export async function markBookmarkSeen(personaId: number, thread: ThreadRow) {
+  await run(`UPDATE bookmarks SET seen_comment_count = ? WHERE persona_id = ? AND thread_id = ?`, thread.comment_count, personaId, thread.id);
+}
+
 export async function createThread(by: Persona, communityId: number, title: string, body: string, flair?: string | null, originThreadId?: number | null) {
   if (!title.trim()) throw new Error("タイトルが空です");
   let origin: number | null = null;
