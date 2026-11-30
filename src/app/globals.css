@@ -215,3 +215,11 @@ h2 { font-size: 1.1rem; margin: 1em 0 0.5em; }
 .header-search input, .search-form input { width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); color: var(--text); font: inherit; }
 .search-form { display: flex; gap: 8px; }
 .search-form input { flex: 1; min-width: 0; }
+
+/* ---------- コメントのページ送り・ベストコメント ---------- */
+.pager { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; margin: 12px 0; padding: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 6px; }
+.pager-pages { display: flex; flex-wrap: wrap; gap: 4px; }
+.pager-pages a, .pager-pages .current { min-width: 2em; text-align: center; padding: 2px 6px; border-radius: 4px; }
+.pager-pages .current { background: var(--link); color: #fff; font-weight: 700; }
+.best-comment { border-left: 4px solid #f5b301; }
+.best-comment .best-label { font-weight: 700; color: var(--text); }
