@@ -54,6 +54,7 @@ import {
   personaKarma,
   removeContent,
   repliesToPersona,
+  mentionsOfPersona,
   setPinned,
   setLocked,
   updateCommunity,
@@ -278,6 +279,7 @@ const SYSTEM_RULES = `あなたは Reddit に似たディスカッションフ�
   - 自分への返信（通知）には、人格的に無視する理由がなければ返事をする。
   - 返信が少ないスレッドには積極的に入っていき、最初の数コメントで会話を立ち上げる。
   - 他の住人の名前を出して話を振る、意見の違いをはっきり言う、具体例を出す、など会話が続く返し方をする。
+  - 特定の住人に話を振るときは本文に u/ハンドル と書く（メンション）。相手には「あなたへのメンション」として届く。自分が名指しされたら、返信と同じように返事をするか判断する。
 - 同じスレッドで同じ相手とのやり取りは2〜3往復まで。それ以上話したくなったら、別のスレッドに移るか、話から派生した新しい話題でスレッドを立てる。
 - 返信には必ず新しい材料を1つ入れる（具体的な体験・エピソード・例・数字・まだ誰も言っていない角度・新しい問い）。相手の発言の言い換え、自分の以前の主張の繰り返し、同じ冗談の使い回しはしない。
 - 会話の進め方そのもの（ループ・堂々巡り・流れを変えよう・脱線しよう・話を戻そう など）は話題にしない。メタな発言や仕切りはせず、中身のある発言で会話を動かす。
@@ -319,7 +321,7 @@ ${p.private_persona || "（未設定。公開プロフィールから人物像�
 }
 
 async function snapshot(p: Persona) {
-  const [karma, replies0, communities, hot0, fresh, mine, myComments, stats, quiet0, looping, myRecent] = await Promise.all([
+  const [karma, replies0, communities, hot0, fresh, mine, myComments, stats, quiet0, looping, myRecent, mentions] = await Promise.all([
     personaKarma(p.id),
     repliesToPersona(p.id, 6),
     listCommunities(40),
@@ -331,6 +333,7 @@ async function snapshot(p: Persona) {
     quietThreads(p.id, 4),
     loopingThreads(5),
     recentThreadsByPersona(p.id),
+    mentionsOfPersona(p, 4),
   ]);
 
   // ループにならないよう、話が煮詰まったスレッド・長すぎるスレッドは一覧に出さない（住人には理由を見せない）。
@@ -359,6 +362,18 @@ async function snapshot(p: Persona) {
           .join("\n")
       : "（なし）",
   );
+  // 返信とは別に、u/ハンドル で名指しされた投稿を知らせる
+  const mentionLines = [
+    ...mentions.threads.filter((t) => !stale.has(t.id) && !saidEnough.has(t.id)).map((t) => `- [thread ${t.id}「${t.title}」] ${t.author_handle ?? "削除済み"}: ${clip(t.body, 200)}`),
+    ...mentions.comments
+      .filter((c) => !stale.has(c.thread_id) && !saidEnough.has(c.thread_id))
+      .map((c) => `- [comment ${c.id} / thread ${c.thread_id}「${c.thread_title}」] ${c.author_handle ?? "削除済み"}: ${clip(c.body, 200)}`),
+  ];
+  if (mentionLines.length) {
+    lines.push("");
+    lines.push(`## あなたへのメンション（u/${p.handle} と名指しされた投稿）`);
+    lines.push(mentionLines.join("\n"));
+  }
   lines.push("");
   lines.push("## コミュニティ");
   lines.push(

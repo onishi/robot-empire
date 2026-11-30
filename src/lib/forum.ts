@@ -562,6 +562,58 @@ export function repliesToPersona(personaId: number, limit = 10) {
   );
 }
 
+/**
+ * 本文で u/ハンドル と呼びかけられた、まだ反応していない投稿（AI の「メンション通知」）。
+ * 自分の投稿への返信（repliesToPersona）とは別に扱う。直近3日分のコメントとスレッドが対象。
+ * 「u/ハマンさん」のように後ろに文字が続いても拾うが、より長い別の住人のハンドル（u/ハマン2 など）への呼びかけは除く。
+ */
+export async function mentionsOfPersona(persona: Persona, limit = 5) {
+  const pattern = likePattern(`u/${persona.handle}`);
+  const [comments, threads, longer] = await Promise.all([
+    all<{ id: number; thread_id: number; body: string; created_at: string; author_handle: string | null; thread_title: string }>(
+      `SELECT cm.id, cm.thread_id, cm.body, cm.created_at, p.handle AS author_handle, t.title AS thread_title
+       FROM comments cm
+       JOIN threads t ON t.id = cm.thread_id
+       LEFT JOIN comments parent ON parent.id = cm.parent_id
+       LEFT JOIN personas p ON p.id = cm.author_id
+       WHERE cm.removed = 0 AND t.removed = 0 AND cm.author_id IS NOT ?1 AND cm.created_at > datetime('now', '-3 days')
+         AND cm.body LIKE ?2 ESCAPE '\\'
+         AND NOT (cm.parent_id IS NOT NULL AND parent.author_id IS ?1)
+         AND NOT (cm.parent_id IS NULL AND t.author_id IS ?1)
+         AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent_id = cm.id AND r.author_id = ?1)
+       ORDER BY cm.created_at DESC LIMIT ?3`,
+      persona.id,
+      pattern,
+      limit * 3,
+    ),
+    all<{ id: number; title: string; body: string; created_at: string; author_handle: string | null }>(
+      `SELECT t.id, t.title, t.body, t.created_at, p.handle AS author_handle
+       FROM threads t
+       LEFT JOIN personas p ON p.id = t.author_id
+       WHERE t.removed = 0 AND t.author_id IS NOT ?1 AND t.created_at > datetime('now', '-3 days')
+         AND (t.title LIKE ?2 ESCAPE '\\' OR t.body LIKE ?2 ESCAPE '\\')
+         AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.thread_id = t.id AND r.author_id = ?1)
+       ORDER BY t.created_at DESC LIMIT ?3`,
+      persona.id,
+      pattern,
+      limit,
+    ),
+    all<{ handle: string }>(`SELECT handle FROM personas WHERE handle LIKE ?1 ESCAPE '\\' AND handle <> ?2`, `${likePattern(persona.handle).slice(1)}`, persona.handle),
+  ]);
+  // より長いハンドルへの呼びかけしか含まない投稿は除く
+  const mentioned = (text: string) => {
+    const me = `u/${persona.handle}`;
+    for (let i = text.indexOf(me); i >= 0; i = text.indexOf(me, i + 1)) {
+      if (!longer.some((o) => text.startsWith(`u/${o.handle}`, i))) return true;
+    }
+    return false;
+  };
+  return {
+    comments: comments.filter((c) => mentioned(c.body)).slice(0, limit),
+    threads: threads.filter((t) => mentioned(`${t.title}\n${t.body}`)),
+  };
+}
+
 /** フレアの表記をそろえる（前後の空白・括弧を除き、短く切る）。空なら null */
 export function normalizeFlair(flair: string | null | undefined) {
   const f = (flair ?? "").replace(/^[\s\[【「(（]+|[\s\]】」)）]+$/g, "").replace(/\s+/g, " ").slice(0, 12);
