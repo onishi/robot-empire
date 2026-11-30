@@ -50,7 +50,7 @@ export async function getRequestThreadId() {
 
 export async function buildReport() {
   const requestThreadId = await getRequestThreadId();
-  const [totals, personas, communities, runs, errors, votes, requests, changes] = await Promise.all([
+  const [totals, personas, communities, runs, errors, votes, requests, changes, largest] = await Promise.all([
     first(
       `SELECT
         (SELECT COUNT(*) FROM users) AS human_users,
@@ -104,6 +104,11 @@ export async function buildReport() {
         )
       : Promise.resolve([]),
     recentChangeFeedback(10),
+    // 動作確認用: コメントの多いスレッド（長いスレッドでだけ起きる不具合をデプロイ後に見つけるため）
+    all<{ id: number; community: string; comment_count: number }>(
+      `SELECT t.id, c.name AS community, t.comment_count FROM threads t JOIN communities c ON c.id = t.community_id
+       WHERE t.removed = 0 ORDER BY t.comment_count DESC LIMIT 3`,
+    ),
   ]);
   return {
     generated_at: new Date().toISOString(),
@@ -116,6 +121,7 @@ export async function buildReport() {
     communities,
     open_requests: requests,
     recent_changes: changes,
+    largest_threads: largest,
   };
 }
 

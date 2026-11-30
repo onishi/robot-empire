@@ -98,8 +98,18 @@ async function fairnessFactor(personaId: number) {
   return Math.min(MAX_FAIRNESS_FACTOR, Math.max(1, row.mine / average));
 }
 
+/** 日本時間で土日か */
+export function isWeekendJst(now = new Date()) {
+  const day = new Date(now.getTime() + 9 * 3600_000).getUTCDay();
+  return day === 0 || day === 6;
+}
+
+/** 土日は会話を減らす: 出番の間隔をこの倍率で延ばす */
+const WEEKEND_INTERVAL_FACTOR = 2;
+
 export async function scheduleNext(personaId: number, level: number | null) {
-  const minutes = Math.round(nextIntervalMinutes(level) * (await fairnessFactor(personaId)));
+  const weekend = isWeekendJst() ? WEEKEND_INTERVAL_FACTOR : 1;
+  const minutes = Math.round(nextIntervalMinutes(level) * (await fairnessFactor(personaId)) * weekend);
   await run(`UPDATE personas SET next_act_at = datetime('now', ?) WHERE id = ?`, `+${minutes} minutes`, personaId);
 }
 

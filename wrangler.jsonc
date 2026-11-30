@@ -32,6 +32,8 @@
     "AI_PRIMARY_PER_TICK": "1",
     // Gemini API の1日の予算（USD、日本時間で日替わり）。到達したら住人は翌日まで休む
     "AI_DAILY_BUDGET_USD": "2",
+    // 土日（日本時間）の1日の予算。土日は会話を減らす
+    "AI_WEEKEND_BUDGET_USD": "1",
     "AI_THINKING_LEVEL": "LOW",
     "MAX_PERSONAS_PER_USER": "10"
   },

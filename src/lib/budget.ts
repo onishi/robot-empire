@@ -6,6 +6,7 @@
  * モデルを記録する前（予算導入前）の実行は数えない。
  */
 import { all, env } from "./db";
+import { isWeekendJst } from "./activity";
 
 /** 100万トークンあたりの単価（USD）。Google の料金表（Standard、テキスト）より */
 const PRICES: Record<string, { input: number; cached: number; output: number }> = {
@@ -40,9 +41,12 @@ export async function todaySpend() {
   return { usd, runs, dayFraction };
 }
 
+/** その日の予算。土日（日本時間）は AI_WEEKEND_BUDGET_USD（会話を減らすため低め） */
 export async function dailyBudget() {
-  const v = Number((await env()).AI_DAILY_BUDGET_USD ?? 3);
-  return Number.isFinite(v) && v > 0 ? v : 3;
+  const e = await env();
+  const weekend = isWeekendJst();
+  const v = Number(weekend ? (e.AI_WEEKEND_BUDGET_USD ?? 1) : (e.AI_DAILY_BUDGET_USD ?? 2));
+  return Number.isFinite(v) && v > 0 ? v : weekend ? 1 : 2;
 }
 
 /**

@@ -55,7 +55,12 @@ npx opennextjs-cloudflare deploy
 echo "== 動作確認"
 sleep 20
 ok=true
-for path in / /residents /modlog /changelog; do
+# コメントの多いスレッドも開く（長いスレッドでだけ起きる不具合を見逃さないため）
+big_threads=$(node -e '
+const r = require("./.auto-improve/report.json");
+console.log((r.largest_threads ?? []).map((t) => `/r/${t.community}/t/${t.id}`).join(" "));
+' 2>/dev/null || true)
+for path in / /residents /modlog /changelog $big_threads; do
   code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL$path")
   echo "$path -> $code"
   [ "$code" = "200" ] || ok=false

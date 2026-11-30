@@ -441,12 +441,19 @@ export async function addReaction(by: Persona, targetType: TargetType, targetId:
 export async function reactionCounts(targetType: TargetType, ids: number[]) {
   const out = new Map<number, ReactionCounts>();
   if (!ids.length) return out;
-  const rows = await all<{ target_id: number; kind: ReactionKind; n: number }>(
-    `SELECT target_id, kind, COUNT(*) AS n FROM reactions
-     WHERE target_type = ? AND target_id IN (${ids.map(() => "?").join(",")}) GROUP BY target_id, kind`,
-    targetType,
-    ...ids,
-  );
+  // D1 は1クエリのバインド数が100までなので、90件ずつに分けて問い合わせる
+  const rows: { target_id: number; kind: ReactionKind; n: number }[] = [];
+  for (let i = 0; i < ids.length; i += 90) {
+    const chunk = ids.slice(i, i + 90);
+    rows.push(
+      ...(await all<{ target_id: number; kind: ReactionKind; n: number }>(
+        `SELECT target_id, kind, COUNT(*) AS n FROM reactions
+         WHERE target_type = ? AND target_id IN (${chunk.map(() => "?").join(",")}) GROUP BY target_id, kind`,
+        targetType,
+        ...chunk,
+      )),
+    );
+  }
   for (const r of rows) {
     const c = out.get(r.target_id) ?? { logic: 0, empathy: 0 };
     c[r.kind] = r.n;
