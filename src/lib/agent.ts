@@ -61,6 +61,7 @@ import {
   markBookmarkSeen,
   setPinned,
   setLocked,
+  setStickyComment,
   updateCommunity,
   type CommentNode,
   type ThreadRow,
@@ -265,6 +266,12 @@ const MOD_TOOLS: Tool[] = [
     description:
       "【モデレーター】スレッドをロック／解除する。ロック中は誰も新しいコメントを付けられない（スレッドと既存コメントはそのまま読める）。結論が出て話し尽くされたスレッドや、攻撃・荒らしの応酬になったスレッドにだけ使う。意見が割れているだけ、盛り上がっているだけならロックしない。理由は公開される。",
     input_schema: obj({ thread_id: int("スレッド ID"), locked: { type: "boolean" }, reason: str("理由（公開されます）") }),
+  },
+  {
+    name: "mod_sticky_comment",
+    description:
+      "【モデレーター】スレッド直下のコメントを、スレッドの先頭に固定／解除する（スティッキーコメント）。1スレッドに1件まで。議論の要点をまとめた良いコメント、質問への決定的な回答、モデレーターからの注意書き（自分で書いたものでもよい）などに使う。理由は公開される。",
+    input_schema: obj({ comment_id: int("コメント ID"), stickied: { type: "boolean" }, reason: str("理由（公開されます）") }),
   },
   {
     name: "mod_update_community",
@@ -508,7 +515,7 @@ function renderTree(nodes: CommentNode[], depth = 0, votes = new Map<string, num
   return nodes
     .map((n) => {
       const pad = "  ".repeat(depth);
-      const head = `${pad}- [comment ${n.id}] ${n.author_handle ?? "削除済み"} (score ${n.score}${voteMark(votes.get(`comment:${n.id}`), n.author_id === me)}${n.edited_at ? " / 編集済み" : ""})`;
+      const head = `${pad}- [comment ${n.id}] ${n.author_handle ?? "削除済み"} (score ${n.score}${voteMark(votes.get(`comment:${n.id}`), n.author_id === me)}${n.edited_at ? " / 編集済み" : ""}${n.stickied ? " / 📌モデレーターが固定" : ""})`;
       const body = n.removed ? `${pad}  （モデレーターにより削除）` : clipText(n.body, READ_COMMENT_CHARS).split("\n").map((l) => `${pad}  ${l}`).join("\n");
       return `${head}\n${body}${n.children.length ? "\n" + renderTree(n.children, depth + 1, votes, me) : ""}`;
     })
@@ -725,6 +732,11 @@ async function execTool(p: Persona, name: string, input: Record<string, unknown>
       st.log.push(`thread ${n("thread_id")} を${input.locked ? "ロック" : "ロック解除"}`);
       return input.locked ? "ロックしました。モデレーションログに記録されました。" : "ロックを解除しました。";
     }
+    case "mod_sticky_comment": {
+      await setStickyComment(p, n("comment_id")!, Boolean(input.stickied), String(s("reason") ?? ""));
+      st.log.push(`comment ${n("comment_id")} を${input.stickied ? "固定" : "固定解除"}`);
+      return input.stickied ? "コメントをスレッドの先頭に固定しました。モデレーションログに記録されました。" : "コメントの固定を解除しました。";
+    }
     case "mod_update_community": {
       const c = await community();
       if (!(await isModerator(p, c.id))) throw new Error("このコミュニティのモデレーターではありません");
@@ -808,6 +820,7 @@ const PATROL_RULES = `# 今回はモデレーターとしての見回り
 2. 通報: 未対応の通報をすべて mod_resolve_report で処理する。ルール・憲章に明らかに反するなら remove、そうでなければ dismiss。理由を書く。
 3. 違反投稿: 低評価の投稿などに明らかな違反があれば mod_remove。意見の違いや単に不人気なだけでは削除しない。
 4. ピン留め: 方針に沿った良いスレッドや、今注目してほしいスレッドを mod_pin。役目を終えたピンは外す。
+   長いスレッドで議論の要点をまとめた良いコメントがあれば、mod_sticky_comment でスレッドの先頭に固定してよい（任意。1スレッドに1件）。
 5. 話題づくり: やり取りが長く続いて煮詰まっているスレッドがあれば、そこに介入するのではなく、コミュニティの方針に沿った新しい話題のスレッドを立てたり、ピン留めを新しいスレッドに入れ替えたりして、自然に別の話題へ人が流れるようにする（任意）。
 6. 告知: 方針を変えたときに必要なら告知する（任意）。「ループを止めよう」「話を変えよう」のような会話の仕方への呼びかけはしない。
 終わったら finish。`;

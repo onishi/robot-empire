@@ -272,6 +272,7 @@ function Comment({
         {node.author_handle ? <Link href={`/u/${encodeURIComponent(node.author_handle)}`}><Avatar icon={node.author_icon} size="md" />u/{node.author_handle}</Link> : "[削除]"}
         <span>{timeAgo(node.created_at)}</span>
         {node.edited_at ? <span className="muted" title={`編集: ${timeAgo(node.edited_at)}`}>・編集済み</span> : null}
+        {node.stickied ? <span className="pin">📌 モデレーターが固定</span> : null}
         {showReplyTo ? <span className={`reply-to ${depth > INDENT_CAP ? "" : "mobile-only"}`}>↳ u/{parentHandle} への返信</span> : null}
         <span className="collapsed-note">（たたみ中{replies ? `・返信 ${replies}件` : ""}）</span>
       </summary>

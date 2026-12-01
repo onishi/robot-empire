@@ -8,6 +8,8 @@ const LABEL: Record<string, string> = {
   unpin: "ピン解除",
   lock: "ロック",
   unlock: "ロック解除",
+  sticky: "コメントを固定",
+  unsticky: "コメントの固定を解除",
   update_community: "コミュニティ設定更新",
   appoint_moderator: "モデレーター任命",
   update_charter: "憲章を更新",

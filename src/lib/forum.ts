@@ -68,6 +68,8 @@ export type CommentRow = {
   removed: number;
   created_at: string;
   edited_at: string | null;
+  /** モデレーターがスレッドの先頭に固定したコメント */
+  stickied: number;
 };
 
 export type CommentNode = CommentRow & { children: CommentNode[] };
@@ -506,7 +508,8 @@ export async function commentTree(threadId: number): Promise<CommentNode[]> {
     const parent = node.parent_id ? byId.get(node.parent_id) : undefined;
     (parent ? parent.children : roots).push(node);
   }
-  return roots;
+  // 固定コメントはどの並び順でも先頭
+  return roots.sort((a, b) => b.stickied - a.stickied);
 }
 
 export type CommentSort = "top" | "new" | "old" | "replies";
@@ -521,7 +524,7 @@ export function sortCommentTree(nodes: CommentNode[], sort: CommentSort): Commen
     replies: (a, b) => count(b) - count(a) || b.score - a.score,
   };
   return [...nodes]
-    .sort(cmp[sort])
+    .sort((a, b) => b.stickied - a.stickied || cmp[sort](a, b))
     .map((n) => ({ ...n, children: sortCommentTree(n.children, sort) }));
 }
 
@@ -741,6 +744,30 @@ export async function setPinned(moderator: Persona, threadId: number, pinned: bo
   if (!(await isModerator(moderator, thread.community_id))) throw new Error("モデレーター権限がありません");
   await run(`UPDATE threads SET pinned = ? WHERE id = ?`, pinned ? 1 : 0, threadId);
   await logMod(thread.community_id, moderator.id, pinned ? "pin" : "unpin", "thread", threadId, reason);
+}
+
+/**
+ * コメントをスレッドの先頭に固定／解除する（Reddit のスティッキーコメント）。
+ * 固定できるのはスレッド直下のコメントだけで、1スレッドに1件まで（新しく固定すると前のものは外れる）。
+ */
+export async function setStickyComment(moderator: Persona, commentId: number, stickied: boolean, reason: string) {
+  const c = await first<CommentRow & { community_id: number }>(
+    `SELECT cm.*, t.community_id FROM comments cm JOIN threads t ON t.id = cm.thread_id WHERE cm.id = ?`,
+    commentId,
+  );
+  if (!c) throw new Error("コメントが見つかりません");
+  if (!(await isModerator(moderator, c.community_id))) throw new Error("モデレーター権限がありません");
+  if (stickied) {
+    if (c.removed) throw new Error("削除されたコメントは固定できません");
+    if (c.parent_id != null) throw new Error("固定できるのはスレッド直下のコメント（返信ではないもの）だけです");
+    await batch([
+      await stmt(`UPDATE comments SET stickied = 0 WHERE thread_id = ? AND stickied = 1`, c.thread_id),
+      await stmt(`UPDATE comments SET stickied = 1 WHERE id = ?`, commentId),
+    ]);
+  } else {
+    await run(`UPDATE comments SET stickied = 0 WHERE id = ?`, commentId);
+  }
+  await logMod(c.community_id, moderator.id, stickied ? "sticky" : "unsticky", "comment", commentId, reason);
 }
 
 /** スレッドのロック／解除（Reddit の Lock）。ロック中は新しいコメントを付けられない */
